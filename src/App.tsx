@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowDownRight, ArrowRight, BookOpen, Check, ChevronDown, CircleHelp, Code2, Download, ExternalLink, Flame, LayoutDashboard, Lightbulb, ListChecks, Search, Sparkles, Target, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { ArrowDownRight, ArrowRight, BookOpen, Check, ChevronDown, Code2, ExternalLink, Flame, LayoutDashboard, Lightbulb, ListChecks, Search, Sparkles, Target, X } from 'lucide-react'
 import roadmapData from './roadmap.json'
 
 type Question = { id: number; num: number; t: string; url: string; d: 'E' | 'M' | 'H' }
@@ -66,17 +66,10 @@ export default function App() {
   const [phase, setPhase] = useState(0)
   const [openDays, setOpenDays] = useState<number[]>([1])
   const [openQuestion, setOpenQuestion] = useState<number | null>(null)
-  const [installPrompt, setInstallPrompt] = useState<Event | null>(null)
   const completedCount = Object.values(done).filter(Boolean).length
   const progress = Math.round(completedCount / 210 * 100)
   const today = roadmap.find((day) => day.qs.some((question) => !done[question.id])) || roadmap[roadmap.length - 1]
   const questionDay = useMemo(() => new Map(roadmap.flatMap((day) => day.qs.map((question) => [question.id, day] as const))), [])
-
-  useEffect(() => {
-    const listener = (event: Event) => { event.preventDefault(); setInstallPrompt(event) }
-    window.addEventListener('beforeinstallprompt', listener)
-    return () => window.removeEventListener('beforeinstallprompt', listener)
-  }, [])
 
   function toggleDone(id: number) {
     setDone((current) => {
@@ -88,12 +81,6 @@ export default function App() {
   }
   function navigate(nextPage: Page) { setPage(nextPage); setSearch(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   function toggleDay(day: number) { setOpenDays((current) => current.includes(day) ? current.filter((value) => value !== day) : [...current, day]) }
-  async function installApp() {
-    const prompt = installPrompt as (Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null
-    if (prompt) { await prompt.prompt(); setInstallPrompt(null) }
-    else window.alert('To install: open your browser menu and choose “Install app” or “Add to Home Screen”.')
-  }
-
   const visibleDays = roadmap.filter((day) => (!phase || day.ph === phase) && (!search || `${day.title} ${day.pattern} ${day.topics} ${day.qs.map((q) => `${q.t} ${q.num}`).join(' ')}`.toLowerCase().includes(search.toLowerCase())))
   const filteredQuestions = search ? visibleDays.flatMap((day) => {
     const query = search.toLowerCase()
@@ -109,12 +96,11 @@ export default function App() {
       <nav className="side-nav">{pages.map(({ name, icon: Icon }) => <button key={name} className={`nav-link ${page === name ? 'active' : ''}`} onClick={() => navigate(name)} aria-current={page === name ? 'page' : undefined}><Icon size={18} /><span>{name}</span>{name === 'Roadmap' && <span className="nav-count">210</span>}</button>)}</nav>
       <div className="sidebar-spacer" />
       <div className="streak-card"><div className="streak-icon"><Flame size={18} /></div><div><b>Build the habit</b><p>One focused problem a day adds up.</p></div></div>
-      <button className="install-button" onClick={installApp}><Download size={16} /> Install app</button>
       <p className="sidebar-foot">Progress saves on this device</p>
     </aside>
 
     <main className="main-area">
-      <header className="topbar"><div className="breadcrumbs"><span>STUDY SPACE</span><ArrowRight size={13} /><b>{page}</b></div><div className="topbar-right"><span className="offline-label"><span /> works offline</span><button className="top-install" onClick={installApp}><Download size={15} /><span>Install</span></button><div className="avatar" aria-label="Your local profile">P</div></div></header>
+      <header className="topbar"><div className="breadcrumbs"><span>STUDY SPACE</span><ArrowRight size={13} /><b>{page}</b></div><div className="topbar-right"><div className="avatar" aria-label="Your local profile">P</div></div></header>
       <div className="content-wrap">
         <div className="welcome-row"><div><p className="eyebrow">YOUR INTERVIEW PRACTICE, MADE CLEAR</p><h1>{sectionTitle}</h1><p className="welcome-copy">A steady route from pattern recognition to confident problem solving.</p></div><div className="date-pill"><span className="date-dot" /> 70-DAY PLAN</div></div>
 
@@ -134,7 +120,7 @@ export default function App() {
 
         {page === 'Patterns' && <><p className="intro-line">Use the prompt clue to recognize a pattern. Then follow the short method and use the tip to avoid a common trap.</p><div className="pattern-grid">{Object.entries(patternNotes).map(([name, note], index) => <article className="pattern-card" key={name}><div className="pattern-card-top"><span className="pattern-index">{String(index + 1).padStart(2, '0')}</span><span className="pattern-count">{roadmap.flatMap((day) => day.qs).filter((question) => questionDay.get(question.id)?.pattern === name).length || '—'} problems</span></div><h2>{name}</h2><p className="pattern-clue">{note.clue}</p><div className="method-block"><h3>How to approach</h3><ol>{note.method.map((step) => <li key={step}>{step}</li>)}</ol></div><div className="tip-block"><Lightbulb size={16}/><p><b>Tip</b>{note.tip}</p></div><button className="pattern-link" onClick={() => { setSearch(name); setPage('Roadmap'); setPhase(0) }}>Practice this pattern <ArrowRight size={15}/></button></article>)}</div></>}
 
-        {page === 'Progress' && <><div className="progress-overview"><div className="progress-number"><span>{completedCount}</span><span>/ 210 solved</span></div><div className="progress-track"><span style={{ width: `${progress}%` }}/></div><p>{progress === 0 ? 'Every strong interview starts with the first problem.' : `${progress}% complete — keep the practice consistent.`}</p></div><div className="section-heading progress-heading"><div><h2>Phase breakdown</h2><p>See where you have built momentum and what is next.</p></div></div><div className="phase-list">{phases.map((item) => { const days = roadmap.filter((day) => day.ph === item.id); const total = days.flatMap((day) => day.qs).length; const phaseDone = days.flatMap((day) => day.qs).filter((question) => done[question.id]).length; return <button className="phase-row" key={item.id} onClick={() => { setPhase(item.id); navigate('Roadmap'); setPhase(item.id) }}><span className="phase-mark">{item.label}</span><span className="phase-name"><b>{item.name}</b><span>{days.length} study days</span></span><span className="phase-bar"><span style={{ width: `${total ? phaseDone / total * 100 : 0}%` }}/></span><span className="phase-total">{phaseDone}<i>/{total}</i></span><ArrowDownRight size={16}/></button> })}</div><div className="study-note"><div className="study-note-icon"><CircleHelp size={19}/></div><div><b>Progress is saved on this device</b><p>Install Pattern Path to keep the roadmap handy and practice offline. Your checkmarks stay in this browser.</p></div><button onClick={installApp}>Install <Download size={14}/></button></div></>}
+        {page === 'Progress' && <><div className="progress-overview"><div className="progress-number"><span>{completedCount}</span><span>/ 210 solved</span></div><div className="progress-track"><span style={{ width: `${progress}%` }}/></div><p>{progress === 0 ? 'Every strong interview starts with the first problem.' : `${progress}% complete — keep the practice consistent.`}</p></div><div className="section-heading progress-heading"><div><h2>Phase breakdown</h2><p>See where you have built momentum and what is next.</p></div></div><div className="phase-list">{phases.map((item) => { const days = roadmap.filter((day) => day.ph === item.id); const total = days.flatMap((day) => day.qs).length; const phaseDone = days.flatMap((day) => day.qs).filter((question) => done[question.id]).length; return <button className="phase-row" key={item.id} onClick={() => { setPhase(item.id); navigate('Roadmap'); setPhase(item.id) }}><span className="phase-mark">{item.label}</span><span className="phase-name"><b>{item.name}</b><span>{days.length} study days</span></span><span className="phase-bar"><span style={{ width: `${total ? phaseDone / total * 100 : 0}%` }}/></span><span className="phase-total">{phaseDone}<i>/{total}</i></span><ArrowDownRight size={16}/></button> })}</div><div className="study-note"><div><b>Progress is saved on this device</b><p>Your checkmarks stay in this browser.</p></div></div></>}
         <footer className="page-footer"><span>Made for thoughtful practice.</span><span>210 problems <i>·</i> 10 phases <i>·</i> 70 days</span></footer>
       </div>
     </main>

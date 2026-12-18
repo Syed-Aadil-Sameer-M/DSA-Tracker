@@ -1,0 +1,3 @@
+name = "pattern-path-dsa"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-18"
