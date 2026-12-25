@@ -1,12 +1,22 @@
 import { useMemo, useState } from 'react'
-import { ArrowDownRight, ArrowRight, BookOpen, Check, ChevronDown, Code2, ExternalLink, Flame, LayoutDashboard, Lightbulb, ListChecks, Search, Sparkles, Target, X } from 'lucide-react'
+import { ArrowDownRight, ArrowRight, BookOpen, Check, ChevronDown, Code2, Database, ExternalLink, Flame, Layers, LayoutDashboard, Lightbulb, ListChecks, Search, Sparkles, Target, X } from 'lucide-react'
 import roadmapData from './roadmap.json'
+import extraData from './extraProblems.json'
 
 type Question = { id: number; num: number; t: string; url: string; d: 'E' | 'M' | 'H' }
 type Day = { ph: number; day: number; title: string; pattern: string; topics: string; qs: Question[] }
 type Phase = { id: number; label: string; name: string; days: string; color: string }
+type ExtraDsaProblem = { id: number; platform: string; platformId: string; title: string; difficulty: 'Easy' | 'Medium' | 'Hard'; pattern: string; company: string; url: string }
+type SqlProblem = { id: number; platform: string; platformId: string; title: string; difficulty: 'Easy' | 'Medium' | 'Hard' | 'Easy–Medium'; topic: string; company: string; url: string }
+
 const { phases, roadmap } = roadmapData as { phases: Phase[]; roadmap: Day[] }
-type Page = 'Today' | 'Roadmap' | 'Patterns' | 'Progress'
+const { extraDsa, sql } = extraData as { extraDsa: ExtraDsaProblem[]; sql: SqlProblem[] }
+const TOTAL_ROADMAP = 210
+const TOTAL_EXTRA_DSA = extraDsa.length
+const TOTAL_SQL = sql.length
+const TOTAL_ALL = TOTAL_ROADMAP + TOTAL_EXTRA_DSA + TOTAL_SQL
+
+type Page = 'Today' | 'Roadmap' | 'Extra DSA' | 'SQL' | 'Patterns' | 'Progress'
 
 const patternNotes: Record<string, { clue: string; method: string[]; tip: string }> = {
   'Two Pointers': { clue: 'Sorted pairs, palindromes, or two values moving through a sequence.', method: ['Sort first when input order is irrelevant.', 'Start at both ends; move the side that cannot improve the answer.', 'For 3Sum, fix one value and skip duplicates after sorting.'], tip: 'State the pointer invariant aloud: what is now ruled out, and why?' },
@@ -49,9 +59,26 @@ const patternNotes: Record<string, { clue: string; method: string[]; tip: string
   'Mock Interview': { clue: 'Practice communicating a complete solution under interview constraints.', method: ['Restate the problem and confirm edge cases and constraints.', 'Offer a simple baseline, then improve it with a named pattern.', 'Explain correctness, complexity, and test cases before coding.'], tip: 'Think aloud in short checkpoints and ask for feedback before a large rewrite.' },
 }
 const fallbackNote = { clue: 'Recognize the state and structure first, then choose a technique that reduces repeated work.', method: ['Write a brute-force baseline to expose repeated work.', 'Identify the invariant or state that can be reused.', 'Compare time and space complexity before optimizing.'], tip: 'Walk through the smallest non-trivial input before coding.' }
-const pages: { name: Page; icon: typeof LayoutDashboard }[] = [
+
+function getPatternNote(pattern: string) {
+  if (patternNotes[pattern]) return patternNotes[pattern]
+  const lower = pattern.toLowerCase()
+  if (lower.includes('union find')) return patternNotes['Union-Find (DSU)']
+  if (lower.includes('hashing')) return patternNotes['HashMap / HashSet']
+  if (lower.includes('heap')) return patternNotes['Heap / Priority Queue']
+  if (lower.includes('stack')) return patternNotes['Stack']
+  if (lower.includes('dfs')) return patternNotes['Graph BFS / DFS']
+  if (lower.includes('bfs')) return patternNotes['Graph BFS']
+  if (lower.includes('dp') || lower.includes('dynamic programming')) return patternNotes['Dynamic Programming']
+  const match = Object.keys(patternNotes).find((key) => lower.includes(key.toLowerCase()))
+  return match ? patternNotes[match] : fallbackNote
+}
+
+const pages: { name: Page; icon: typeof LayoutDashboard; count?: number }[] = [
   { name: 'Today', icon: LayoutDashboard },
-  { name: 'Roadmap', icon: ListChecks },
+  { name: 'Roadmap', icon: ListChecks, count: TOTAL_ROADMAP },
+  { name: 'Extra DSA', icon: Layers, count: TOTAL_EXTRA_DSA },
+  { name: 'SQL', icon: Database, count: TOTAL_SQL },
   { name: 'Patterns', icon: BookOpen },
   { name: 'Progress', icon: Target },
 ]
@@ -64,12 +91,30 @@ export default function App() {
   })
   const [search, setSearch] = useState('')
   const [phase, setPhase] = useState(0)
+  const [extraDifficulty, setExtraDifficulty] = useState<string>('All')
+  const [extraPattern, setExtraPattern] = useState<string>('All')
+  const [sqlPlatform, setSqlPlatform] = useState<string>('All')
+  const [sqlDifficulty, setSqlDifficulty] = useState<string>('All')
+  const [sqlCompany, setSqlCompany] = useState<string>('All')
   const [openDays, setOpenDays] = useState<number[]>([1])
   const [openQuestion, setOpenQuestion] = useState<number | null>(null)
-  const completedCount = Object.values(done).filter(Boolean).length
-  const progress = Math.round(completedCount / 210 * 100)
+
+  const roadmapDone = useMemo(() => roadmap.flatMap((d) => d.qs).filter((q) => done[q.id]).length, [done])
+  const extraDsaDone = useMemo(() => extraDsa.filter((q) => done[q.id]).length, [done])
+  const sqlDone = useMemo(() => sql.filter((q) => done[q.id]).length, [done])
+  const totalDone = roadmapDone + extraDsaDone + sqlDone
+  const progress = Math.round(roadmapDone / TOTAL_ROADMAP * 100)
+  const overallProgress = Math.round(totalDone / TOTAL_ALL * 100)
+
   const today = roadmap.find((day) => day.qs.some((question) => !done[question.id])) || roadmap[roadmap.length - 1]
   const questionDay = useMemo(() => new Map(roadmap.flatMap((day) => day.qs.map((question) => [question.id, day] as const))), [])
+
+  const extraPatterns = useMemo(() => Array.from(new Set(extraDsa.map((q) => q.pattern))).sort(), [])
+  const sqlPlatforms = useMemo(() => Array.from(new Set(sql.map((q) => q.platform))), [])
+  const sqlCompanies = useMemo(() => {
+    const excluded = new Set(['LeetCode database practice', 'General assessment practice'])
+    return Array.from(new Set(sql.map((q) => q.company).filter((c) => !excluded.has(c)))).sort()
+  }, [])
 
   function toggleDone(id: number) {
     setDone((current) => {
@@ -79,21 +124,55 @@ export default function App() {
       return next
     })
   }
-  function navigate(nextPage: Page) { setPage(nextPage); setSearch(''); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  function navigate(nextPage: Page) {
+    setPage(nextPage)
+    setSearch('')
+    setOpenQuestion(null)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
   function toggleDay(day: number) { setOpenDays((current) => current.includes(day) ? current.filter((value) => value !== day) : [...current, day]) }
+
   const visibleDays = roadmap.filter((day) => (!phase || day.ph === phase) && (!search || `${day.title} ${day.pattern} ${day.topics} ${day.qs.map((q) => `${q.t} ${q.num}`).join(' ')}`.toLowerCase().includes(search.toLowerCase())))
   const filteredQuestions = search ? visibleDays.flatMap((day) => {
     const query = search.toLowerCase()
     const dayMatches = `${day.title} ${day.pattern} ${day.topics}`.toLowerCase().includes(query)
     return day.qs.filter((question) => dayMatches || `${question.t} ${question.num}`.toLowerCase().includes(query)).map((question) => ({ question, day }))
   }) : []
-  const sectionTitle = page === 'Today' ? 'Your next practice session' : page === 'Roadmap' ? 'The 70-day roadmap' : page === 'Patterns' ? 'A field guide to patterns' : 'Your progress, at a glance'
+
+  const filteredExtraDsa = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return extraDsa.filter((item) => {
+      if (extraDifficulty !== 'All' && item.difficulty !== extraDifficulty) return false
+      if (extraPattern !== 'All' && item.pattern !== extraPattern) return false
+      if (!q) return true
+      return `${item.title} ${item.platformId} ${item.pattern} ${item.company}`.toLowerCase().includes(q)
+    })
+  }, [search, extraDifficulty, extraPattern])
+
+  const filteredSql = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return sql.filter((item) => {
+      if (sqlPlatform !== 'All' && item.platform !== sqlPlatform) return false
+      if (sqlDifficulty !== 'All' && item.difficulty !== sqlDifficulty) return false
+      if (sqlCompany !== 'All' && item.company !== sqlCompany) return false
+      if (!q) return true
+      return `${item.title} ${item.platformId} ${item.platform} ${item.topic} ${item.company}`.toLowerCase().includes(q)
+    })
+  }, [search, sqlPlatform, sqlDifficulty, sqlCompany])
+
+  const sectionTitle =
+    page === 'Today' ? 'Your next practice session'
+    : page === 'Roadmap' ? 'The 70-day roadmap'
+    : page === 'Extra DSA' ? 'Extra 100 DSA problems'
+    : page === 'SQL' ? 'SQL interview & practice bank'
+    : page === 'Patterns' ? 'A field guide to patterns'
+    : 'Your progress, at a glance'
 
   return <div className="app-shell">
     <aside className="sidebar" aria-label="Main navigation">
-      <a className="brand" href="#home" onClick={(event) => { event.preventDefault(); navigate('Today') }} aria-label="Pattern Path home"><span className="brand-mark"><Code2 size={20} /></span><span>pattern<span className="brand-light">path</span><small>DSA STUDY STUDIO</small></span></a>
+      <a className="brand" href="#home" onClick={(event) => { event.preventDefault(); navigate('Today') }} aria-label="Pattern Path home"><span className="brand-mark"><Code2 size={20} /></span><span>pattern<span className="brand-light">path</span><small>DSA &amp; SQL STUDIO</small></span></a>
       <p className="nav-caption">WORKSPACE</p>
-      <nav className="side-nav">{pages.map(({ name, icon: Icon }) => <button key={name} className={`nav-link ${page === name ? 'active' : ''}`} onClick={() => navigate(name)} aria-current={page === name ? 'page' : undefined}><Icon size={18} /><span>{name}</span>{name === 'Roadmap' && <span className="nav-count">210</span>}</button>)}</nav>
+      <nav className="side-nav">{pages.map(({ name, icon: Icon, count }) => <button key={name} className={`nav-link ${page === name ? 'active' : ''}`} onClick={() => navigate(name)} aria-current={page === name ? 'page' : undefined}><Icon size={18} /><span>{name}</span>{count !== undefined && <span className="nav-count">{count}</span>}</button>)}</nav>
       <div className="sidebar-spacer" />
       <div className="streak-card"><div className="streak-icon"><Flame size={18} /></div><div><b>Build the habit</b><p>One focused problem a day adds up.</p></div></div>
       <p className="sidebar-foot">Progress saves on this device</p>
@@ -102,14 +181,26 @@ export default function App() {
     <main className="main-area">
       <header className="topbar"><div className="breadcrumbs"><span>STUDY SPACE</span><ArrowRight size={13} /><b>{page}</b></div><div className="topbar-right"><div className="avatar" aria-label="Your local profile">P</div></div></header>
       <div className="content-wrap">
-        <div className="welcome-row"><div><p className="eyebrow">YOUR INTERVIEW PRACTICE, MADE CLEAR</p><h1>{sectionTitle}</h1><p className="welcome-copy">A steady route from pattern recognition to confident problem solving.</p></div><div className="date-pill"><span className="date-dot" /> 70-DAY PLAN</div></div>
+        <div className="welcome-row"><div><p className="eyebrow">YOUR INTERVIEW PRACTICE, MADE CLEAR</p><h1>{sectionTitle}</h1><p className="welcome-copy">A steady route from pattern recognition to confident problem solving.</p></div><div className="date-pill"><span className="date-dot" /> {TOTAL_ALL} PROBLEMS</div></div>
 
         {page === 'Today' && <>
           <section className="hero-panel" aria-label="Current study plan"><div className="hero-copy"><div className="today-tag"><Sparkles size={14} /> UP NEXT · DAY {today.day}</div><h2>{today.title}</h2><p className="hero-pattern">Pattern focus: <b>{today.pattern}</b></p><p className="hero-description">{today.topics}. Learn the signal, try a problem, then explain your approach out loud.</p><button className="primary-button" onClick={() => { setPage('Roadmap'); setOpenDays((current) => current.includes(today.day) ? current : [...current, today.day]) }}>Open today&apos;s practice <ArrowRight size={16} /></button></div><div className="hero-art" aria-hidden="true"><div className="orbit orbit-a"/><div className="orbit orbit-b"/><span className="art-node node-one">in</span><span className="art-node node-two">∑</span><span className="art-node node-three">out</span><span className="art-core"><Code2 size={26}/></span></div></section>
-          <div className="metric-grid"><article className="metric-card"><div className="metric-icon"><Check size={17} /></div><p>Problems completed</p><strong>{completedCount}<span> / 210</span></strong><div className="mini-progress"><span style={{ width: `${progress}%` }} /></div></article><article className="metric-card"><div className="metric-icon warm"><Flame size={17} /></div><p>Current focus</p><strong className="metric-text">{today.pattern}</strong><span className="metric-note">Your next recommended pattern</span></article><article className="metric-card"><div className="metric-icon lilac"><Target size={17} /></div><p>Roadmap pace</p><strong>{progress}<span>%</span></strong><span className="metric-note">{210 - completedCount} problems left to explore</span></article></div>
+          <div className="metric-grid"><article className="metric-card"><div className="metric-icon"><Check size={17} /></div><p>Roadmap completed</p><strong>{roadmapDone}<span> / {TOTAL_ROADMAP}</span></strong><div className="mini-progress"><span style={{ width: `${progress}%` }} /></div></article><article className="metric-card"><div className="metric-icon warm"><Flame size={17} /></div><p>Current focus</p><strong className="metric-text">{today.pattern}</strong><span className="metric-note">Your next recommended pattern</span></article><article className="metric-card"><div className="metric-icon lilac"><Target size={17} /></div><p>Total solved</p><strong>{totalDone}<span> / {TOTAL_ALL}</span></strong><span className="metric-note">{extraDsaDone}/{TOTAL_EXTRA_DSA} extra DSA · {sqlDone}/{TOTAL_SQL} SQL</span></article></div>
           <div className="section-heading"><div><h2>Today&apos;s three</h2><p>Practice in order, then review the pattern note.</p></div><button className="text-button" onClick={() => navigate('Roadmap')}>Full roadmap <ArrowRight size={15}/></button></div>
           <div className="today-list">{today.qs.map((question, index) => <QuestionRow key={question.id} question={question} day={today} done={!!done[question.id]} expanded={openQuestion === question.id} onToggle={() => toggleDone(question.id)} onExpand={() => setOpenQuestion(openQuestion === question.id ? null : question.id)} index={index} />)}</div>
           <PatternSpotlight pattern={today.pattern} onBrowse={() => navigate('Patterns')} />
+          <div className="extra-tracks-grid">
+            <button className="track-card" onClick={() => navigate('Extra DSA')}>
+              <span className="track-icon"><Layers size={18} /></span>
+              <span className="track-copy"><b>Extra DSA 100</b><span>{extraDsaDone} / {TOTAL_EXTRA_DSA} solved · Arrays, Matrix, DP, Graphs</span></span>
+              <ArrowRight size={16} />
+            </button>
+            <button className="track-card" onClick={() => navigate('SQL')}>
+              <span className="track-icon sql"><Database size={18} /></span>
+              <span className="track-copy"><b>SQL Bank 169</b><span>{sqlDone} / {TOTAL_SQL} solved · LeetCode, DataLemur, HackerRank</span></span>
+              <ArrowRight size={16} />
+            </button>
+          </div>
         </>}
 
         {page === 'Roadmap' && <>
@@ -118,10 +209,54 @@ export default function App() {
           {search ? <div className="today-list search-results">{filteredQuestions.map(({ question, day }, index) => <QuestionRow key={question.id} question={question} day={day} done={!!done[question.id]} expanded={openQuestion === question.id} onToggle={() => toggleDone(question.id)} onExpand={() => setOpenQuestion(openQuestion === question.id ? null : question.id)} index={index} />)}</div> : visibleDays.map((day) => <article className="day-card" key={day.day}><button className="day-summary" onClick={() => toggleDay(day.day)} aria-expanded={openDays.includes(day.day)} aria-controls={`day-${day.day}`}><span className="day-number">{String(day.day).padStart(2, '0')}</span><span className="day-main"><b>{day.title}</b><span>{day.pattern} <i>·</i> {day.topics}</span></span><span className="day-progress">{day.qs.filter((question) => done[question.id]).length}/3</span><ChevronDown size={17} className={`day-chevron ${openDays.includes(day.day) ? 'rotated' : ''}`} /></button>{openDays.includes(day.day) && <div className="day-questions" id={`day-${day.day}`}>{day.qs.map((question, index) => <QuestionRow key={question.id} question={question} day={day} done={!!done[question.id]} expanded={openQuestion === question.id} onToggle={() => toggleDone(question.id)} onExpand={() => setOpenQuestion(openQuestion === question.id ? null : question.id)} index={index} />)}</div>}</article>)}
         </>}
 
+        {page === 'Extra DSA' && <>
+          <p className="intro-line">100 additional LeetCode problems curated for pattern breadth and company-tag coverage, deduplicated against the 70-day roadmap.</p>
+          <div className="roadmap-tools">
+            <label className="search-box"><Search size={17}/><span className="sr-only">Search extra DSA problems</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, LC #, pattern, or company" /></label>
+            <label className="select-wrap"><span className="sr-only">Filter by difficulty</span><select value={extraDifficulty} onChange={(event) => setExtraDifficulty(event.target.value)}><option value="All">All difficulties</option><option value="Easy">Easy</option><option value="Medium">Medium</option><option value="Hard">Hard</option></select><ChevronDown size={15}/></label>
+            <label className="select-wrap"><span className="sr-only">Filter by pattern</span><select value={extraPattern} onChange={(event) => setExtraPattern(event.target.value)}><option value="All">All patterns</option>{extraPatterns.map((pat) => <option key={pat} value={pat}>{pat}</option>)}</select><ChevronDown size={15}/></label>
+          </div>
+          <p className="result-count">{filteredExtraDsa.length} problems · {filteredExtraDsa.filter((item) => done[item.id]).length} solved</p>
+          <div className="today-list search-results">
+            {filteredExtraDsa.map((item, index) => <ExtraDsaRow key={item.id} item={item} done={!!done[item.id]} expanded={openQuestion === item.id} onToggle={() => toggleDone(item.id)} onExpand={() => setOpenQuestion(openQuestion === item.id ? null : item.id)} index={index} />)}
+            {filteredExtraDsa.length === 0 && <div className="empty-state">No extra DSA problems match your filters.</div>}
+          </div>
+        </>}
+
+        {page === 'SQL' && <>
+          <p className="intro-line">169 SQL problems across LeetCode, DataLemur company-labelled interview scenarios, and HackerRank fundamentals.</p>
+          <div className="roadmap-tools">
+            <label className="search-box"><Search size={17}/><span className="sr-only">Search SQL problems</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search SQL title, company, platform, or ID" /></label>
+            <label className="select-wrap"><span className="sr-only">Filter by platform</span><select value={sqlPlatform} onChange={(event) => setSqlPlatform(event.target.value)}><option value="All">All platforms</option>{sqlPlatforms.map((plat) => <option key={plat} value={plat}>{plat}</option>)}</select><ChevronDown size={15}/></label>
+            <label className="select-wrap"><span className="sr-only">Filter by difficulty</span><select value={sqlDifficulty} onChange={(event) => setSqlDifficulty(event.target.value)}><option value="All">All difficulties</option><option value="Easy">Easy</option><option value="Easy–Medium">Easy–Medium</option><option value="Medium">Medium</option><option value="Hard">Hard</option></select><ChevronDown size={15}/></label>
+            <label className="select-wrap"><span className="sr-only">Filter by company</span><select value={sqlCompany} onChange={(event) => setSqlCompany(event.target.value)}><option value="All">All companies</option>{sqlCompanies.map((comp) => <option key={comp} value={comp}>{comp}</option>)}</select><ChevronDown size={15}/></label>
+          </div>
+          <p className="result-count">{filteredSql.length} problems · {filteredSql.filter((item) => done[item.id]).length} solved</p>
+          <div className="today-list search-results">
+            {filteredSql.map((item, index) => <SqlRow key={item.id} item={item} done={!!done[item.id]} expanded={openQuestion === item.id} onToggle={() => toggleDone(item.id)} onExpand={() => setOpenQuestion(openQuestion === item.id ? null : item.id)} index={index} />)}
+            {filteredSql.length === 0 && <div className="empty-state">No SQL problems match your filters.</div>}
+          </div>
+        </>}
+
         {page === 'Patterns' && <><p className="intro-line">Use the prompt clue to recognize a pattern. Then follow the short method and use the tip to avoid a common trap.</p><div className="pattern-grid">{Object.entries(patternNotes).map(([name, note], index) => <article className="pattern-card" key={name}><div className="pattern-card-top"><span className="pattern-index">{String(index + 1).padStart(2, '0')}</span><span className="pattern-count">{roadmap.flatMap((day) => day.qs).filter((question) => questionDay.get(question.id)?.pattern === name).length || '—'} problems</span></div><h2>{name}</h2><p className="pattern-clue">{note.clue}</p><div className="method-block"><h3>How to approach</h3><ol>{note.method.map((step) => <li key={step}>{step}</li>)}</ol></div><div className="tip-block"><Lightbulb size={16}/><p><b>Tip</b>{note.tip}</p></div><button className="pattern-link" onClick={() => { setSearch(name); setPage('Roadmap'); setPhase(0) }}>Practice this pattern <ArrowRight size={15}/></button></article>)}</div></>}
 
-        {page === 'Progress' && <><div className="progress-overview"><div className="progress-number"><span>{completedCount}</span><span>/ 210 solved</span></div><div className="progress-track"><span style={{ width: `${progress}%` }}/></div><p>{progress === 0 ? 'Every strong interview starts with the first problem.' : `${progress}% complete — keep the practice consistent.`}</p></div><div className="section-heading progress-heading"><div><h2>Phase breakdown</h2><p>See where you have built momentum and what is next.</p></div></div><div className="phase-list">{phases.map((item) => { const days = roadmap.filter((day) => day.ph === item.id); const total = days.flatMap((day) => day.qs).length; const phaseDone = days.flatMap((day) => day.qs).filter((question) => done[question.id]).length; return <button className="phase-row" key={item.id} onClick={() => { setPhase(item.id); navigate('Roadmap'); setPhase(item.id) }}><span className="phase-mark">{item.label}</span><span className="phase-name"><b>{item.name}</b><span>{days.length} study days</span></span><span className="phase-bar"><span style={{ width: `${total ? phaseDone / total * 100 : 0}%` }}/></span><span className="phase-total">{phaseDone}<i>/{total}</i></span><ArrowDownRight size={16}/></button> })}</div><div className="study-note"><div><b>Progress is saved on this device</b><p>Your checkmarks stay in this browser.</p></div></div></>}
-        <footer className="page-footer"><span>Made for thoughtful practice.</span><span>210 problems <i>·</i> 10 phases <i>·</i> 70 days</span></footer>
+        {page === 'Progress' && <>
+          <div className="progress-overview">
+            <div className="progress-number"><span>{totalDone}</span><span>/ {TOTAL_ALL} solved overall</span></div>
+            <div className="progress-track"><span style={{ width: `${overallProgress}%` }}/></div>
+            <p>{totalDone === 0 ? 'Every strong interview starts with the first problem.' : `${overallProgress}% complete across Roadmap, Extra DSA, and SQL.`}</p>
+          </div>
+          <div className="section-heading progress-heading"><div><h2>Track summary</h2><p>Jump straight into any study track.</p></div></div>
+          <div className="phase-list">
+            <button className="phase-row" onClick={() => navigate('Roadmap')}><span className="phase-mark">DSA</span><span className="phase-name"><b>70-Day Core Roadmap</b><span>10 phases · 70 study days</span></span><span className="phase-bar"><span style={{ width: `${roadmapDone / TOTAL_ROADMAP * 100}%` }}/></span><span className="phase-total">{roadmapDone}<i>/{TOTAL_ROADMAP}</i></span><ArrowDownRight size={16}/></button>
+            <button className="phase-row" onClick={() => navigate('Extra DSA')}><span className="phase-mark">100</span><span className="phase-name"><b>Extra DSA 100</b><span>Pattern breadth &amp; company-tag practice</span></span><span className="phase-bar"><span style={{ width: `${extraDsaDone / TOTAL_EXTRA_DSA * 100}%` }}/></span><span className="phase-total">{extraDsaDone}<i>/{TOTAL_EXTRA_DSA}</i></span><ArrowDownRight size={16}/></button>
+            <button className="phase-row" onClick={() => navigate('SQL')}><span className="phase-mark">SQL</span><span className="phase-name"><b>SQL Bank 169</b><span>LeetCode · DataLemur · HackerRank</span></span><span className="phase-bar"><span style={{ width: `${sqlDone / TOTAL_SQL * 100}%` }}/></span><span className="phase-total">{sqlDone}<i>/{TOTAL_SQL}</i></span><ArrowDownRight size={16}/></button>
+          </div>
+          <div className="section-heading progress-heading"><div><h2>Roadmap phase breakdown</h2><p>See where you have built momentum and what is next.</p></div></div>
+          <div className="phase-list">{phases.map((item) => { const days = roadmap.filter((day) => day.ph === item.id); const total = days.flatMap((day) => day.qs).length; const phaseDone = days.flatMap((day) => day.qs).filter((question) => done[question.id]).length; return <button className="phase-row" key={item.id} onClick={() => { setPhase(item.id); navigate('Roadmap'); setPhase(item.id) }}><span className="phase-mark">{item.label}</span><span className="phase-name"><b>{item.name}</b><span>{days.length} study days</span></span><span className="phase-bar"><span style={{ width: `${total ? phaseDone / total * 100 : 0}%` }}/></span><span className="phase-total">{phaseDone}<i>/{total}</i></span><ArrowDownRight size={16}/></button> })}</div>
+          <div className="study-note"><div><b>Progress is saved on this device</b><p>Your checkmarks stay in this browser.</p></div></div>
+        </>}
+        <footer className="page-footer"><span>Made for thoughtful practice.</span><span>{TOTAL_ALL} problems <i>·</i> {TOTAL_ROADMAP} roadmap <i>·</i> {TOTAL_EXTRA_DSA} extra DSA <i>·</i> {TOTAL_SQL} SQL</span></footer>
       </div>
     </main>
     <nav className="mobile-nav" aria-label="Mobile navigation">{pages.map(({ name, icon: Icon }) => <button key={name} className={page === name ? 'active' : ''} onClick={() => navigate(name)} aria-current={page === name ? 'page' : undefined}><Icon size={19}/><span>{name}</span></button>)}</nav>
@@ -132,6 +267,54 @@ function QuestionRow({ question, day, done, expanded, onToggle, onExpand, index 
   const note = patternNotes[day.pattern] || fallbackNote
   const difficulty = question.d === 'E' ? 'Easy' : question.d === 'M' ? 'Medium' : 'Hard'
   return <div className={`question-wrap ${done ? 'is-done' : ''}`}><div className="question-row"><label className="check-label"><input type="checkbox" checked={done} onChange={onToggle} aria-label={`${done ? 'Mark incomplete' : 'Mark complete'}: ${question.t}`} /><span className="custom-check">{done && <Check size={13}/>}</span></label><span className="question-index">{String(index + 1).padStart(2, '0')}</span><div className="question-info"><a href={question.url} target="_blank" rel="noreferrer">{question.t}<ExternalLink size={13}/></a><span>#{question.num} <i>·</i> {difficulty} <i>·</i> {day.pattern}</span></div><span className={`difficulty ${question.d.toLowerCase()}`}>{difficulty}</span><button className="hint-button" onClick={onExpand} aria-expanded={expanded} aria-label={`${expanded ? 'Hide' : 'Show'} solution approach for ${question.t}`}><Lightbulb size={16}/></button></div>{expanded && <div className="question-hint"><div className="hint-heading"><Lightbulb size={15}/><b>Try this approach</b><button onClick={onExpand} aria-label="Close approach"><X size={15}/></button></div><p><b>Pattern signal:</b> {note.clue}</p><ol>{note.method.map((step) => <li key={step}>{step}</li>)}</ol><p className="hint-tip"><b>Watch for:</b> {note.tip}</p></div>}</div>
+}
+
+function ExtraDsaRow({ item, done, expanded, onToggle, onExpand, index }: { item: ExtraDsaProblem; done: boolean; expanded: boolean; onToggle: () => void; onExpand: () => void; index: number }) {
+  const note = getPatternNote(item.pattern)
+  const diffClass = item.difficulty === 'Easy' ? 'e' : item.difficulty === 'Medium' ? 'm' : 'h'
+  const hasSpecificCompany = !item.company.startsWith('Company-tag / recurring-pattern')
+  return <div className={`question-wrap ${done ? 'is-done' : ''}`}>
+    <div className="question-row">
+      <label className="check-label"><input type="checkbox" checked={done} onChange={onToggle} aria-label={`${done ? 'Mark incomplete' : 'Mark complete'}: ${item.title}`} /><span className="custom-check">{done && <Check size={13}/>}</span></label>
+      <span className="question-index">{String(index + 1).padStart(2, '0')}</span>
+      <div className="question-info">
+        <a href={item.url} target="_blank" rel="noreferrer">{item.title}<ExternalLink size={13}/></a>
+        <span>{item.platformId} <i>·</i> {item.pattern}{hasSpecificCompany ? ` · ${item.company}` : ''}</span>
+      </div>
+      <span className={`difficulty ${diffClass}`}>{item.difficulty}</span>
+      <button className="hint-button" onClick={onExpand} aria-expanded={expanded} aria-label={`${expanded ? 'Hide' : 'Show'} approach for ${item.title}`}><Lightbulb size={16}/></button>
+    </div>
+    {expanded && <div className="question-hint">
+      <div className="hint-heading"><Lightbulb size={15}/><b>Try this approach</b><button onClick={onExpand} aria-label="Close approach"><X size={15}/></button></div>
+      <p><b>Pattern signal:</b> {note.clue}</p>
+      <ol>{note.method.map((step) => <li key={step}>{step}</li>)}</ol>
+      <p className="hint-tip"><b>Watch for:</b> {note.tip}</p>
+      <p className="hint-tip"><b>Evidence:</b> {item.company}</p>
+    </div>}
+  </div>
+}
+
+function SqlRow({ item, done, expanded, onToggle, onExpand, index }: { item: SqlProblem; done: boolean; expanded: boolean; onToggle: () => void; onExpand: () => void; index: number }) {
+  const diffClass = item.difficulty === 'Easy' ? 'e' : item.difficulty === 'Easy–Medium' ? 'em' : item.difficulty === 'Medium' ? 'm' : 'h'
+  return <div className={`question-wrap ${done ? 'is-done' : ''}`}>
+    <div className="question-row">
+      <label className="check-label"><input type="checkbox" checked={done} onChange={onToggle} aria-label={`${done ? 'Mark incomplete' : 'Mark complete'}: ${item.title}`} /><span className="custom-check">{done && <Check size={13}/>}</span></label>
+      <span className="question-index">{String(index + 1).padStart(2, '0')}</span>
+      <div className="question-info">
+        <a href={item.url} target="_blank" rel="noreferrer">{item.title}<ExternalLink size={13}/></a>
+        <span>{item.platform} <i>·</i> {item.platformId} <i>·</i> {item.company}</span>
+      </div>
+      <span className="platform-badge">{item.platform}</span>
+      <span className={`difficulty ${diffClass}`}>{item.difficulty}</span>
+      <button className="hint-button" onClick={onExpand} aria-expanded={expanded} aria-label={`${expanded ? 'Hide' : 'Show'} details for ${item.title}`}><Lightbulb size={16}/></button>
+    </div>
+    {expanded && <div className="question-hint">
+      <div className="hint-heading"><Database size={15}/><b>Problem details</b><button onClick={onExpand} aria-label="Close details"><X size={15}/></button></div>
+      <p><b>Topic:</b> {item.topic}</p>
+      <p><b>Company / Source:</b> {item.company} ({item.platform} · {item.platformId})</p>
+      <p className="hint-tip"><b>Practice tip:</b> Write in PostgreSQL/MySQL-compatible syntax; use CTEs and window functions (`ROW_NUMBER`, `DENSE_RANK`, `LAG`/`LEAD`) where appropriate.</p>
+    </div>}
+  </div>
 }
 
 function PatternSpotlight({ pattern, onBrowse }: { pattern: string; onBrowse: () => void }) {
